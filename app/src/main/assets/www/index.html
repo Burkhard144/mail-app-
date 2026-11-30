@@ -119,6 +119,8 @@ a{color:var(--accent)}
 @keyframes sp{to{transform:rotate(360deg)}}
 
 .read-body{padding:4px 22px 24px;overflow-y:auto;flex:1;min-height:0;touch-action:pan-y pinch-zoom;will-change:transform}
+.trskip{display:flex;flex-wrap:wrap;gap:6px}.trskip .btn.on{background:var(--accent,#2f86e6);color:#fff}
+.c-trbar{margin:6px 0}
 .rnav{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:6px 0 0;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
 .rnav .btn.icon{width:38px;height:34px;padding:0}.rnav .btn.icon:disabled{opacity:.3}
 .rs-hint{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--panel,#fff);color:var(--fg,#111);padding:8px 14px;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:14px;z-index:60;pointer-events:none}
@@ -1075,10 +1077,11 @@ function renderRead(){
       ${d.unsubscribe&&role!=='junk'?`<div class="unsub">${ic('unsub')}<span>Newsletter von ${esc(d.from)}</span><button class="btn sm" data-act="unsub">Abbestellen</button></div>`:''}
       ${hasRemote&&!remote&&role!=='junk'?`<div class="imgnote">Externe Bilder sind blockiert, damit der Absender nicht sieht, wann du liest. <button class="btn" data-act="loadimg">Bilder laden</button></div>`:''}
       ${cleaned?`<div class="imgnote">${ic('shield')} ${cleaned} Tracking-Angabe${cleaned===1?'':'n'} aus Links entfernt.</div>`:''}
-      ${looksEnglish(d.text)?`<div class="trbar" id="trbar">${ic('lang')}<span>Diese Mail ist auf Englisch.</span><button class="btn sm primary" data-act="translate">Auf Deutsch übersetzen</button></div>`:''}
+      <div class="trbar" id="trbar" hidden></div>
       ${d.attachments&&d.attachments.length?`<div class="atts">${d.attachments.map(t=>{const bad=P>=2&&DANGER_RX.test(t.filename);return `<button class="chip ${bad?'bad':''}" data-act="att" data-i="${t.i}">${ic(bad?'block':/\.pdf$/i.test(t.filename)?'file':'clip')}${esc(t.filename)} · ${fmtSize(t.size)}${bad?' · gefährlich':''}</button>`}).join('')}</div>`:''}
       ${html?`<iframe class="htmlframe" id="hf" title="Inhalt der E-Mail" sandbox="allow-same-origin${role==='junk'?'':' allow-popups allow-popups-to-escape-sandbox'}"></iframe>`:`<div class="text">${esc(d.text||'')}</div>`}
     </div>`;
+  trDetect(SEL,d);
   if(MAILDIR){const rb=el.querySelector('.read-body');if(rb){rb.style.transition='none';rb.style.transform=`translateX(${MAILDIR>0?'':'-'}40%)`;rb.style.opacity='.3';rb.offsetWidth;rb.style.transition='transform .2s ease-out,opacity .2s';rb.style.transform='';rb.style.opacity=''}MAILDIR=0}
   if(html){const f=$('hf');f.srcdoc=frameDoc(role==='junk'?html.replace(/<a\b/gi,'<span').replace(/<\/a>/gi,'</span>'):html,remote);
     f.addEventListener('load',()=>{try{const doc=f.contentDocument;
@@ -1470,7 +1473,7 @@ function replyAll(){
   if(!CUR||!CUR.d)return;const d=CUR.d,m=CUR.m;const own=ownAddrs();const seen=new Set();
   const uniq=l=>l.filter(x=>{const a=addrOf(x);if(!a||own.includes(a)||seen.has(a))return false;seen.add(a);return true});
   const to=uniq([d.replyTo||d.fromAddr,...splitAddr(d.to)]);const cc=uniq(splitAddr(d.cc));
-  compose({title:'Allen antworten',acc:m.acc,to:to.join(', '),cc:cc.join(', '),subject:/^(re|aw):/i.test(d.subject)?d.subject:'Re: '+d.subject,html:quoteHtml(d),ctx:d.text,ctxFrom:d.from,inReplyTo:d.messageId,replyPath:m.path,replyUid:m.uid});
+  compose({title:'Allen antworten',lang:trLangOf(SEL),acc:m.acc,to:to.join(', '),cc:cc.join(', '),subject:/^(re|aw):/i.test(d.subject)?d.subject:'Re: '+d.subject,html:quoteHtml(d),ctx:d.text,ctxFrom:d.from,inReplyTo:d.messageId,replyPath:m.path,replyUid:m.uid});
 }
 
 /* ---- KI ---- */
@@ -1498,7 +1501,7 @@ async function aiReplies(){closeModal();if(!CUR||!CUR.d||!aiReady())return;const
     const t=$('ai-t');if(t)t.innerHTML=`<div class="ai-chips">${AIREPLIES.slice(0,3).map((r,i)=>`<button class="btn" data-act="aiuse" data-i="${i}"><b>${esc(r.label||'Antwort')}</b><small>${esc(String(r.text||'').slice(0,110))}${String(r.text||'').length>110?' …':''}</small></button>`).join('')}</div>`}
   catch(e){const t=$('ai-t');if(t)t.textContent=aiErr(e)}}
 function useAiReply(i){const r=AIREPLIES[i];if(!r||!CUR||!CUR.d)return;const d=CUR.d,m=CUR.m;
-  compose({title:'Antworten',acc:m.acc,to:d.replyTo||d.fromAddr,subject:/^(re|aw):/i.test(d.subject)?d.subject:'Re: '+d.subject,body:txt2html(String(r.text)),html:quoteHtml(d),ctx:d.text,ctxFrom:d.from,inReplyTo:d.messageId,replyPath:m.path,replyUid:m.uid})}
+  compose({title:'Antworten',lang:trLangOf(SEL),acc:m.acc,to:d.replyTo||d.fromAddr,subject:/^(re|aw):/i.test(d.subject)?d.subject:'Re: '+d.subject,body:txt2html(String(r.text)),html:quoteHtml(d),ctx:d.text,ctxFrom:d.from,inReplyTo:d.messageId,replyPath:m.path,replyUid:m.uid})}
 
 /* ---- Adressbuch und Gruppen ---- */
 function renderContacts(){
@@ -1657,6 +1660,7 @@ function compose(pre={}){
         <button type="button" class="btn sm" data-size="6" style="font-size:20px">Sehr groß</button></div>
     </div>
     <div class="aibox" id="c-ai" hidden></div>
+    ${pre.lang&&LANGS[pre.lang]?`<div class="trbar c-trbar" id="c-trbar">${ic('lang')}<span>${esc(pre.ctxFrom||'Der Absender')} schreibt auf ${LANGS[pre.lang]}. Schreib einfach auf Deutsch und übersetze vor dem Senden.</span><button type="button" class="btn sm primary" id="c-trbtn">In ${LANGS[pre.lang]} übersetzen</button></div>`:''}
     <div id="c-body" class="editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Nachricht">${body}</div>
     <div class="c-atts" id="c-atts"></div>
     <label class="sw c-rr"><input type="checkbox" id="c-rr" ${(pre.receipt!=null?pre.receipt:S_().readReceipt)?'checked':''}><span class="sw-ui" aria-hidden="true"></span><span class="sw-txt"><b>Lesebestätigung anfordern</b></span></label>
@@ -1682,6 +1686,18 @@ function compose(pre={}){
       .catch(e=>{ATTS=ATTS.filter(x=>x!==ent);renderAtts();toast('Anhang „'+fa.name+'“: '+e.message)})});
   renderAtts();
   const ed=$('c-body');const bodyEl=()=>ed.querySelector('.gp-body');
+  /* eigene Antwort in die Sprache des Absenders übersetzen (nur den eigenen Text, nicht Signatur und Zitat) */
+  if($('c-trbtn')){let undo=null;const btn=$('c-trbtn');const L=pre.lang,N=LANGS[pre.lang];
+    btn.onclick=async()=>{const be=bodyEl();if(!be)return;
+      if(undo){undo.forEach(x=>x.n.nodeValue=x.o);undo=null;btn.textContent=`In ${N} übersetzen`;btn.classList.add('primary');return}
+      const w=document.createTreeWalker(be,NodeFilter.SHOW_TEXT);const nodes=[];let n;while((n=w.nextNode()))if(/[\p{L}]{2}/u.test(n.nodeValue))nodes.push(n);
+      if(!nodes.length){toast('Schreib zuerst deinen Text auf Deutsch.');return}
+      btn.disabled=true;btn.textContent='Wird übersetzt …';
+      try{const texts=nodes.map(x=>x.nodeValue);const r=await api('translate',{texts,from:'de',to:L});const tr=r.texts||[];
+        undo=nodes.map((x,i)=>({n:x,o:texts[i]}));nodes.forEach((x,i)=>{if(tr[i]!=null)x.nodeValue=(/^\s/.test(texts[i])?' ':'')+String(tr[i]).trim()+(/\s$/.test(texts[i])?' ':'')});
+        btn.textContent='Deutsch wiederherstellen';btn.classList.remove('primary');toast(`In ${N} übersetzt – bitte vor dem Senden kurz drüberlesen`)}
+      catch(e){toast(e.message);btn.textContent=`In ${N} übersetzen`}
+      btn.disabled=false}}
   try{document.execCommand('defaultParagraphSeparator',false,'div')}catch(_){}
   document.querySelectorAll('.fmt button,#c-aimenu button,#c-aibtn').forEach(b=>b.addEventListener('pointerdown',e=>e.preventDefault()));
   const cmd=(c,v)=>{if(!ed.contains(document.activeElement)&&document.activeElement!==ed)ed.focus();try{document.execCommand('styleWithCSS',false,true)}catch(_){}document.execCommand(c,false,v);fmtState()};
@@ -1792,25 +1808,41 @@ function looksEnglish(t){const w=String(t||'').toLowerCase().match(/[a-zäöüß
   const de=new Set('der die das und sie ihr ist nicht mit für wir ein eine zu den von auf im bitte ich sehr hallo danke grüße'.split(' '));
   let e=0,d=0;w.slice(0,500).forEach(x=>{if(en.has(x))e++;if(de.has(x))d++});return e>=3&&e>d*2}
 let TRSTATE=null; // {k, nodes:[{n,orig,tr}], on}
-function trNodes(){const f=$('hf');const out=[];
+/* Sprachen, die der Übersetzer auf dem Handy kann (Google ML Kit) */
+const LANGS={af:'Afrikaans',ar:'Arabisch',be:'Weißrussisch',bg:'Bulgarisch',bn:'Bengalisch',ca:'Katalanisch',cs:'Tschechisch',cy:'Walisisch',da:'Dänisch',de:'Deutsch',el:'Griechisch',en:'Englisch',eo:'Esperanto',es:'Spanisch',et:'Estnisch',fa:'Persisch',fi:'Finnisch',fr:'Französisch',ga:'Irisch',gl:'Galicisch',gu:'Gujarati',he:'Hebräisch',hi:'Hindi',hr:'Kroatisch',ht:'Haitianisch',hu:'Ungarisch',id:'Indonesisch',is:'Isländisch',it:'Italienisch',ja:'Japanisch',ka:'Georgisch',kn:'Kannada',ko:'Koreanisch',lt:'Litauisch',lv:'Lettisch',mk:'Mazedonisch',mr:'Marathi',ms:'Malaiisch',mt:'Maltesisch',nl:'Niederländisch',no:'Norwegisch',pl:'Polnisch',pt:'Portugiesisch',ro:'Rumänisch',ru:'Russisch',sk:'Slowakisch',sl:'Slowenisch',sq:'Albanisch',sv:'Schwedisch',sw:'Suaheli',ta:'Tamil',te:'Telugu',th:'Thailändisch',tl:'Tagalog',tr:'Türkisch',uk:'Ukrainisch',ur:'Urdu',vi:'Vietnamesisch',zh:'Chinesisch'};
+const LANG_ALIAS={iw:'he',fil:'tl',nb:'no',nn:'no',in:'id'};
+const TRLANG=new Map(); // Mail-Schlüssel → erkannte Sprache
+const trSkip=()=>S_().trSkip||[];
+function trLangOf(k){const l=TRLANG.get(k);return l&&l!=='de'&&LANGS[l]?l:null}
+function normLang(c){c=String(c||'und').toLowerCase();if(/-latn/.test(c))return 'und';c=c.split('-')[0];return LANG_ALIAS[c]||c}
+async function trDetect(k,d){let l=TRLANG.get(k);
+  if(l==null){const txt=(d.subject||'')+'\n'+String(d.text||'').slice(0,2500);
+    if(window.MailBridge){try{l=normLang((await api('detectLang',{text:txt})).lang)}catch(_){l='und'}}else l=looksEnglish(d.text)?'en':'und';
+    TRLANG.set(k,l)}
+  if(SEL!==k)return;const bar=$('trbar');if(!bar)return;
+  if(!LANGS[l]||l==='de'||trSkip().includes(l)){bar.hidden=true;return}
+  bar.hidden=false;trBar()}
+function trNodes(){const f=$('hf');const out=[];const RX=/[\p{L}]{2}/u;
   if(f&&f.contentDocument&&f.contentDocument.body){const doc=f.contentDocument;const w=doc.createTreeWalker(doc.body,NodeFilter.SHOW_TEXT);let n;
-    while((n=w.nextNode())){const p=n.parentNode&&n.parentNode.nodeName;if(/^(SCRIPT|STYLE|TITLE)$/.test(p))continue;if(/[A-Za-z]{2}/.test(n.nodeValue))out.push(n)}}
+    while((n=w.nextNode())){const p=n.parentNode&&n.parentNode.nodeName;if(/^(SCRIPT|STYLE|TITLE)$/.test(p))continue;if(RX.test(n.nodeValue))out.push(n)}}
   else{const el=document.querySelector('.read-body .text');if(el&&el.firstChild)out.push(el.firstChild)}
-  const sj=document.querySelector('.read-subj');if(sj&&sj.firstChild&&/[A-Za-z]{2}/.test(sj.textContent))out.unshift(sj.firstChild);
+  const sj=document.querySelector('.read-subj');if(sj&&sj.firstChild&&RX.test(sj.textContent))out.unshift(sj.firstChild);
   return out}
 async function translateMail(){const bar=$('trbar');if(!bar)return;
   if(TRSTATE&&TRSTATE.k===SEL&&TRSTATE.nodes[0]&&TRSTATE.nodes[0].n.isConnected){TRSTATE.on=true;TRSTATE.nodes.forEach(x=>x.n.nodeValue=x.tr);trBar();return}
-  bar.innerHTML=`${ic('lang')}<span>Wird übersetzt …${window.MailBridge?'<br><small style="color:var(--muted)">Beim allerersten Mal lädt das Handy einmalig das Sprachpaket Englisch–Deutsch (ca. 30 MB).</small>':''}</span>`;
+  const L=trLangOf(SEL)||'en';
+  bar.innerHTML=`${ic('lang')}<span>Wird übersetzt …${window.MailBridge?`<br><small style="color:var(--muted)">Beim ersten Mal lädt das Handy einmalig das Sprachpaket ${LANGS[L]}–Deutsch (ca. 30 MB).</small>`:''}</span>`;
   const nodes=trNodes();if(!nodes.length){trBar('Kein Text zum Übersetzen gefunden.');return}
-  try{const texts=nodes.map(n=>n.nodeValue);const r=await api('translate',{texts,from:'en',to:'de'});const tr=r.texts||[];
+  try{const texts=nodes.map(n=>n.nodeValue);const r=await api('translate',{texts,from:L,to:'de'});const tr=r.texts||[];
     TRSTATE={k:SEL,on:true,nodes:nodes.map((n,i)=>({n,orig:texts[i],tr:tr[i]!=null?(/^\s/.test(texts[i])?' ':'')+String(tr[i]).trim()+(/\s$/.test(texts[i])?' ':''):texts[i]}))};
     TRSTATE.nodes.forEach(x=>x.n.nodeValue=x.tr);trBar()}
   catch(e){trBar(e.message)}}
 function trToggle(){if(!TRSTATE||TRSTATE.k!==SEL||!(TRSTATE.nodes[0]&&TRSTATE.nodes[0].n.isConnected))return translateMail();TRSTATE.on=!TRSTATE.on;TRSTATE.nodes.forEach(x=>x.n.nodeValue=TRSTATE.on?x.tr:x.orig);trBar()}
 function trBar(err){const bar=$('trbar');if(!bar)return;const hf=$('hf');if(hf&&hf.__fit)setTimeout(hf.__fit,50);
   if(err){bar.innerHTML=`${ic('lang')}<span>${esc(err)}</span><button class="btn sm" data-act="translate">Nochmal versuchen</button>`;return}
-  bar.innerHTML=TRSTATE&&TRSTATE.on?`${ic('lang')}<span>Aus dem Englischen übersetzt</span><button class="btn sm" data-act="troriginal">Original anzeigen</button>`
-    :`${ic('lang')}<span>Diese Mail ist auf Englisch.</span><button class="btn sm primary" data-act="troriginal">Auf Deutsch übersetzen</button>`}
+  const N=LANGS[trLangOf(SEL)||'en'];const on=TRSTATE&&TRSTATE.on&&TRSTATE.k===SEL;
+  bar.innerHTML=on?`${ic('lang')}<span>Übersetzt aus: ${N}</span><button class="btn sm" data-act="troriginal">Original anzeigen</button>`
+    :`${ic('lang')}<span>Diese Mail ist auf ${N}.</span><button class="btn sm primary" data-act="troriginal">Auf Deutsch übersetzen</button><button class="btn sm" data-act="trskip" title="${N} nicht mehr zum Übersetzen anbieten">Nie für ${N}</button>`}
 
 /* ---- Liste herunterziehen = alle Konten neu abrufen ---- */
 async function refreshAll(){const before=new Set(ITEMS.map(keyOf));
@@ -1881,6 +1913,8 @@ function renderSettings(){
      <div class="sgroup"><span class="fl">Größe der Einträge</span>${segH('s-big',[['0','Normal'],['1','Groß']],BIG?'1':'0')}</div>
      <div class="sgroup"><span class="fl">Absender-Logos</span>${segH('s-logos',[['1','Logos anzeigen'],['0','Nur Anfangsbuchstaben']],LOGOS?'1':'0')}<p class="hint">Die Logos holt Mail über den Bilderdienst von Google, nur anhand der Firmenadresse (z. B. amazon.de). Deine eigene Adresse und der Inhalt der Mails werden dabei nie übertragen. Bei privaten Adressen (Gmail, GMX, WEB.DE …) erscheinen immer die Anfangsbuchstaben.</p></div>
      <div class="sgroup"><span class="fl">Bilder in Mails</span>${segH('s-img',[['always','Immer laden'],['ask','Erst nach Tippen']],S_().images||'always')}<p class="hint">„Erst nach Tippen“: Der Absender kann dann nicht sehen, wann du seine Mail öffnest. In der Mail erscheint ein Knopf „Bilder laden“. Im Spam-Ordner lädt Mail Bilder nie von selbst.</p></div>
+     <div class="sgroup"><span class="fl">Übersetzung</span><p class="hint" style="margin:0 0 8px">Fremdsprachige Mails erkennt Mail automatisch und bietet „Auf Deutsch übersetzen“ an. Die Übersetzung läuft auf dem Handy, je Sprache wird einmalig ein Sprachpaket (ca. 30 MB) geladen. Diese Sprachen <b>nicht</b> übersetzen:</p>
+       <div class="trskip">${['en','fr','es','it','nl','pt','pl','tr','ru','da','sv','cs'].map(l=>`<button type="button" class="btn sm ${trSkip().includes(l)?'on':''}" data-trs="${l}" aria-pressed="${trSkip().includes(l)}">${LANGS[l]}</button>`).join('')}${trSkip().filter(l=>!['en','fr','es','it','nl','pt','pl','tr','ru','da','sv','cs'].includes(l)).map(l=>`<button type="button" class="btn sm on" data-trs="${l}" aria-pressed="true">${LANGS[l]||l}</button>`).join('')}</div></div>
      <div class="sgroup"><span class="fl">Nach dem Löschen oder Verschieben</span>${segH('s-afterdel',[['next','Nächste Mail zeigen'],['list','Zurück zur Liste']],S_().afterDelete||'next')}<p class="hint">In einer geöffneten Mail kannst du außerdem nach links wischen für die nächste und nach rechts für die vorherige Mail.</p></div>
      <div class="sgroup"><span class="fl">Start der App</span><p class="hint" style="margin:0">Mail öffnet immer mit „Alle Posteingänge“.</p></div>`}
   if(sec==='protect'){const L=protLevel();const feats=[
@@ -1957,6 +1991,8 @@ function renderSettings(){
   // Handler
   onSeg('s-theme',v=>{setTheme(v);renderSettingsList()});
   onSeg('s-view',v=>{VIEW=v;try{localStorage.setItem('gp-view',v)}catch(_){}renderSettingsList()});
+  document.querySelectorAll('[data-trs]').forEach(b=>b.onclick=async()=>{const l=b.dataset.trs;const cur=trSkip();const on=!cur.includes(l);
+    b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));try{await saveSet({trSkip:on?[...cur,l]:cur.filter(x=>x!==l)})}catch(e){toast(e.message)}});
   onSeg('s-afterdel',v=>setAndRefresh({afterDelete:v},v==='next'?'Nach dem Löschen: nächste Mail':'Nach dem Löschen: zurück zur Liste'));
   onSeg('s-img',v=>setAndRefresh({images:v},v==='always'?'Bilder werden immer geladen':'Bilder erst nach Tippen'));
   onSeg('s-big',v=>{BIG=v==='1';try{localStorage.setItem('gp-big',v)}catch(_){}});
@@ -2140,8 +2176,9 @@ document.addEventListener('click',async e=>{
     case 'flag':{const m=CUR&&CUR.m;if(!m)break;m.flagged=!m.flagged;renderRead();renderList();bulk(m.flagged?'flag':'unflag',[keyOf(m)]).catch(()=>{});break}
     case 'translate':translateMail();break;
     case 'troriginal':trToggle();break;
+    case 'trskip':{const l=trLangOf(SEL);if(!l)break;saveSet({trSkip:[...new Set([...trSkip(),l])]}).then(()=>{const b=$('trbar');if(b)b.hidden=true;toast(`${LANGS[l]} wird nicht mehr zum Übersetzen angeboten – änderbar unter Einstellungen → Darstellung`)}).catch(e=>toast(e.message));break}
     case 'loadimg':LOADREMOTE=true;renderRead();break;
-    case 'reply':{if(!CUR||!CUR.d)break;const d=CUR.d,m=CUR.m;compose({title:'Antworten',acc:m.acc,to:d.replyTo||d.fromAddr,subject:/^(re|aw):/i.test(d.subject)?d.subject:'Re: '+d.subject,html:quoteHtml(d),ctx:d.text,ctxFrom:d.from,inReplyTo:d.messageId,references:[...(d.references||[]),d.messageId].filter(Boolean).join(' '),replyPath:m.path,replyUid:m.uid});break}
+    case 'reply':{if(!CUR||!CUR.d)break;const d=CUR.d,m=CUR.m;compose({title:'Antworten',lang:trLangOf(SEL),acc:m.acc,to:d.replyTo||d.fromAddr,subject:/^(re|aw):/i.test(d.subject)?d.subject:'Re: '+d.subject,html:quoteHtml(d),ctx:d.text,ctxFrom:d.from,inReplyTo:d.messageId,references:[...(d.references||[]),d.messageId].filter(Boolean).join(' '),replyPath:m.path,replyUid:m.uid});break}
     case 'forward':{if(!CUR||!CUR.d)break;const d=CUR.d,m=CUR.m;compose({title:'Weiterleiten',acc:m.acc,subject:/^(fwd?|wg):/i.test(d.subject)?d.subject:'WG: '+d.subject,html:fwdHtml(d),
       fwdAtts:(d.attachments||[]).map(t=>({acc:m.acc,path:m.path,uid:m.uid,i:t.i,name:t.filename,size:t.size}))});break}
     case 'compose':compose();break;

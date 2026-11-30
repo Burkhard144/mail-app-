@@ -176,7 +176,8 @@ class Bridge(private val act: MainActivity) {
                 MailService.showNotification(act, n, forceSystem = true)
                 return n
             }
-            "translate" -> return translate(b.getJSONArray("texts"))
+            "translate" -> return translate(b.getJSONArray("texts"), b.optString("from", "en"), b.optString("to", "de"))
+            "detectLang" -> return detectLang(b.optString("text"))
             "pickAttachments" -> {
                 val out = JSONArray()
                 for (u in act.pickFilesBlocking()) {
@@ -274,16 +275,28 @@ class Bridge(private val act: MainActivity) {
     }
 
     /** Englisch → Deutsch mit der Google-Übersetzung direkt auf dem Handy (ML Kit). */
-    private fun translate(texts: JSONArray): JSONObject {
+    /** Sprache eines Textes erkennen (läuft komplett auf dem Handy). */
+    private fun detectLang(text: String): JSONObject {
+        val t = text.replace(Regex("https?://\\S+"), " ").replace(Regex("\\s+"), " ").trim().take(3000)
+        if (t.length < 25) return ok().put("lang", "und")
+        val id = com.google.mlkit.nl.languageid.LanguageIdentification.getClient(
+            com.google.mlkit.nl.languageid.LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.55f).build())
+        return try {
+            ok().put("lang", com.google.android.gms.tasks.Tasks.await(id.identifyLanguage(t), 15, java.util.concurrent.TimeUnit.SECONDS) ?: "und")
+        } catch (_: Exception) { ok().put("lang", "und") } finally { try { id.close() } catch (_: Exception) {} }
+    }
+
+    private fun translate(texts: JSONArray, from: String, to: String): JSONObject {
+        val src = com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(from) ?: throw UserError("Diese Sprache kann leider nicht übersetzt werden.")
+        val dst = com.google.mlkit.nl.translate.TranslateLanguage.fromLanguageTag(to) ?: throw UserError("Diese Sprache kann leider nicht übersetzt werden.")
         val opts = com.google.mlkit.nl.translate.TranslatorOptions.Builder()
-            .setSourceLanguage(com.google.mlkit.nl.translate.TranslateLanguage.ENGLISH)
-            .setTargetLanguage(com.google.mlkit.nl.translate.TranslateLanguage.GERMAN).build()
+            .setSourceLanguage(src).setTargetLanguage(dst).build()
         val tr = com.google.mlkit.nl.translate.Translation.getClient(opts)
         try {
             try {
                 com.google.android.gms.tasks.Tasks.await(tr.downloadModelIfNeeded(com.google.mlkit.common.model.DownloadConditions.Builder().build()), 240, java.util.concurrent.TimeUnit.SECONDS)
             } catch (e: Exception) {
-                throw UserError("Das Sprachpaket Englisch–Deutsch konnte nicht geladen werden. Beim ersten Mal braucht das Handy dafür Internet (ca. 30 MB).")
+                throw UserError("Das Sprachpaket konnte nicht geladen werden. Beim ersten Mal braucht das Handy dafür Internet (ca. 30 MB je Sprache).")
             }
             val out = JSONArray()
             for (i in 0 until texts.length()) {
