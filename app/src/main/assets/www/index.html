@@ -1842,7 +1842,7 @@ function trBar(err){const bar=$('trbar');if(!bar)return;const hf=$('hf');if(hf&&
   if(err){bar.innerHTML=`${ic('lang')}<span>${esc(err)}</span><button class="btn sm" data-act="translate">Nochmal versuchen</button>`;return}
   const N=LANGS[trLangOf(SEL)||'en'];const on=TRSTATE&&TRSTATE.on&&TRSTATE.k===SEL;
   bar.innerHTML=on?`${ic('lang')}<span>Übersetzt aus: ${N}</span><button class="btn sm" data-act="troriginal">Original anzeigen</button>`
-    :`${ic('lang')}<span>Diese Mail ist auf ${N}.</span><button class="btn sm primary" data-act="troriginal">Auf Deutsch übersetzen</button><button class="btn sm" data-act="trskip" title="${N} nicht mehr zum Übersetzen anbieten">Nie für ${N}</button>`}
+    :`${ic('lang')}<button class="btn sm primary" data-act="troriginal">Auf Deutsch übersetzen</button><button class="btn sm" data-act="trskip" title="${N} nicht mehr zum Übersetzen anbieten">Nie für ${N}</button>`}
 
 /* ---- Liste herunterziehen = alle Konten neu abrufen ---- */
 async function refreshAll(){const before=new Set(ITEMS.map(keyOf));
