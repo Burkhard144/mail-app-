@@ -113,6 +113,7 @@ class MailCore(private val store: Store) {
         return JSONObject().put("map", out)
     }
     fun drop(id: String) { dropKey(id); dropKey(id + READ); dropKey(id + "#zaehler"); folderCache.remove(id); synchronized(readCache) { readCache.keys.removeAll { it.startsWith("$id|") } } }
+    fun forgetAccount(id: String) { drop(id); diskDropAcc(id) }
     fun dropAll() { stores.keys.toList().forEach { dropKey(it) }; folderCache.clear(); synchronized(readCache) { readCache.clear() } }
 
     /**
@@ -140,6 +141,37 @@ class MailCore(private val store: Store) {
     /** Zuletzt geöffnete Mails im Speicher – erneutes Öffnen geht sofort. */
     private val readCache = object : LinkedHashMap<String, JSONObject>(40, 0.75f, true) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, JSONObject>?) = size > 40
+    }
+
+    /** Geöffnete und vorgeladene Mails zusätzlich auf dem Handy speichern – nach einem Neustart der App öffnen sie sofort. */
+    private fun diskDir(): java.io.File = java.io.File(MailApp.app.filesDir, "mailcache").apply { mkdirs() }
+    private fun diskFile(ck: String): java.io.File {
+        val acc = ck.substringBefore('|').replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val h = java.security.MessageDigest.getInstance("SHA-1").digest(ck.toByteArray()).joinToString("") { "%02x".format(it) }
+        return java.io.File(diskDir(), "${acc}__$h.json")
+    }
+    private fun diskGet(ck: String): JSONObject? = try {
+        val f = diskFile(ck)
+        if (f.exists()) JSONObject(f.readText()).also { f.setLastModified(System.currentTimeMillis()) } else null
+    } catch (_: Exception) { null }
+    private fun diskPut(ck: String, r: JSONObject) {
+        try {
+            val f = diskFile(ck)
+            val tmp = java.io.File(f.path + ".tmp"); tmp.writeText(r.toString()); tmp.renameTo(f)
+            // höchstens 400 Mails bzw. 80 MB behalten, die am längsten nicht geöffneten fliegen raus
+            val all = diskDir().listFiles()?.filter { it.name.endsWith(".json") }?.sortedByDescending { it.lastModified() } ?: return
+            var total = 0L
+            all.forEachIndexed { i, x -> total += x.length(); if (i >= 400 || total > 80_000_000) x.delete() }
+        } catch (_: Exception) {}
+    }
+    private fun diskDropAcc(id: String) {
+        val pre = id.replace(Regex("[^A-Za-z0-9_-]"), "_") + "__"
+        try { diskDir().listFiles()?.filter { it.name.startsWith(pre) }?.forEach { it.delete() } } catch (_: Exception) {}
+    }
+    /** Ist die Mail schon gespeichert (Speicher oder Handy)? Dann muss nichts vorgeladen werden. */
+    fun isCached(acc: JSONObject, path: String, uid: Long): Boolean {
+        val ck = acc.getString("id") + "|" + path + "|" + uid
+        return synchronized(readCache) { readCache.containsKey(ck) } || diskFile(ck).exists()
     }
 
     fun friendly(e: Throwable, acc: JSONObject?): UserError {
@@ -420,7 +452,7 @@ class MailCore(private val store: Store) {
 
     fun read(acc: JSONObject, path: String, uid: Long, markSeen: Boolean = true, viaMain: Boolean = false): JSONObject {
         val ck = acc.getString("id") + "|" + path + "|" + uid
-        synchronized(readCache) { readCache[ck] }?.let { cached ->
+        (synchronized(readCache) { readCache[ck] } ?: diskGet(ck)?.also { d -> synchronized(readCache) { readCache[ck] = d } })?.let { cached ->
             if (!markSeen) return cached
             // sofort anzeigen, „gelesen“ im Hintergrund auf dem Server setzen
             Thread {
@@ -503,7 +535,7 @@ class MailCore(private val store: Store) {
                     .put("attachments", atts)
                     .put("score", sc.score).put("reasons", sc.reasons.toJson()).put("allowed", sc.allowed)
                     .put("unsubscribe", unsubUrl)
-                    .also { r -> if ((html?.length ?: 0) < 1_500_000) synchronized(readCache) { readCache[ck] = r } }
+                    .also { r -> if ((html?.length ?: 0) < 1_500_000) { synchronized(readCache) { readCache[ck] = r }; diskPut(ck, r) } }
             } catch (e: Exception) {
                 if (keep) { openRead.remove(acc.getString("id") + slot); try { f.close(false) } catch (_: Exception) {} }
                 throw e

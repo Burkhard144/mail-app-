@@ -206,6 +206,8 @@ class MailService : Service() {
             val i = Intent(ACTION_NEW_MAIL).setPackage(ctx.packageName).putExtra("json", n.toString())
             ctx.sendBroadcast(i)
             if (!App.foreground) { showNotification(ctx, n); Diag.notified(acc.getString("id"), subject) }
+            // neue Mail gleich vollständig aufs Handy holen – Antippen der Benachrichtigung öffnet sie dann sofort
+            if (!spammy) { val u = inbox.getUID(m); Thread { try { app.core.read(acc, "INBOX", u, false, viaMain = true) } catch (_: Exception) {} }.start() }
         }
         // Abwesenheitsnotiz
         val away = s.optJSONObject("away")

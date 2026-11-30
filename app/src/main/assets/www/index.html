@@ -916,7 +916,7 @@ let prefSeq=0;
 let rlT=null;function renderListSoon(){clearTimeout(rlT);rlT=setTimeout(()=>{rlT=null;renderList()},150)}
 async function prefetchTop(seq){if(!window.MailBridge)return;const my=++prefSeq;
   /* zuerst die ungelesenen, dann die neuesten – die werden am ehesten geöffnet */
-  const top=ITEMS.slice(0,25);const pick=[...top.filter(m=>!m.seen),...top.filter(m=>m.seen)].slice(0,15);
+  const top=ITEMS.slice(0,30);const pick=[...top.filter(m=>!m.seen),...top.filter(m=>m.seen)].slice(0,25);
   for(const m of pick){if(seq!==loadSeq||my!==prefSeq)return;if(m.role==='junk')continue;try{await api('prefetch',{acc:m.acc,path:m.path,uid:m.uid})}catch(e){}}}
 function loadPreviews(seq,acc,path,items){if(VIEW!=='preview'||!path)return;const need=items.filter(m=>!m.preview).slice(0,40);if(!need.length)return;
   api('previews',{acc,path,uids:need.map(m=>m.uid)}).then(p=>{const map=(p&&p.map)||{};need.forEach(m=>{const t=map[m.uid];if(t!=null){m.preview=t;PREVC.set(keyOf(m),t)}});if(seq===loadSeq)renderListSoon();saveLC(JSON.stringify(V)+'|'+Q,ITEMS)}).catch(()=>{})}
@@ -995,6 +995,8 @@ function renderList(){
 async function openMail(k){
   const m=ITEMS.find(x=>keyOf(x)===k);if(!m)return;
   SEL=k;CUR={loading:true,m};LOADREMOTE=false;renderList();renderRead();setPane('read');
+  /* Vorladen kurz anhalten, damit die angetippte Mail die Verbindung sofort bekommt – danach weiter vorladen */
+  prefSeq++;setTimeout(()=>{if(!CUR||!CUR.loading)prefetchTop(loadSeq)},2500);
   try{const d=await api('read',{acc:m.acc,path:m.path,uid:m.uid});if(SEL!==k)return;CUR={m,d};
     if(!m.seen){m.seen=true;const c=((OV[m.acc]||{}).counts||{}).inbox;if(m.role==='inbox'&&c&&c.unseen)c.unseen--;renderSide()}
     renderList();renderRead();}

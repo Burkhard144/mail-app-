@@ -50,7 +50,7 @@ class Bridge(private val act: MainActivity) {
                 false to JSONObject().put("error", msg)
             }
             val ms = android.os.SystemClock.elapsedRealtime() - t0
-            if (action in setOf("list", "read", "prefetch", "overview", "previews", "send", "sendNow", "attachment", "bulk") ) Diag.timing(action, who, ms, res.first)
+            if (!(action == "prefetch" && ms < 150) && action in setOf("list", "read", "prefetch", "overview", "previews", "send", "sendNow", "attachment", "bulk") ) Diag.timing(action, who, ms, res.first)
             act.reply(id, res.first, res.second)
         }
     }
@@ -96,7 +96,7 @@ class Bridge(private val act: MainActivity) {
             "deleteAccount" -> {
                 val c = store.load(); val id = b.getString("id")
                 c.put("accounts", JSONArray(c.getJSONArray("accounts").let { a -> (0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("id") != id } }))
-                store.save(c); store.removePassword(id); core.drop(id); MailService.reload(act)
+                store.save(c); store.removePassword(id); core.forgetAccount(id); MailService.reload(act)
                 return ok()
             }
             "saveRules" -> {
