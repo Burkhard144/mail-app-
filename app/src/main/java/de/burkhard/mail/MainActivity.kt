@@ -120,17 +120,49 @@ class MainActivity : AppCompatActivity() {
     private fun handleIntent(i: Intent?) {
         i ?: return
         i.getStringExtra("openMail")?.let { js("window.__openMail&&window.__openMail($it)"); i.removeExtra("openMail") }
-        if (i.action == Intent.ACTION_SENDTO) i.data?.let { u: Uri ->
-            val to = u.schemeSpecificPart.substringBefore('?')
-            js("window.__compose&&window.__compose(${JSONObject.quote(to)})"); i.action = null
+        // mailto:-Links (auch mit ?subject=…&body=…&cc=…)
+        if ((i.action == Intent.ACTION_SENDTO || i.action == Intent.ACTION_VIEW) && i.data?.scheme.equals("mailto", true)) {
+            val u = i.data!!
+            val ssp = u.schemeSpecificPart ?: ""
+            val q = ssp.substringAfter('?', "").split('&').filter { it.contains('=') }
+                .associate { it.substringBefore('=').lowercase() to Uri.decode(it.substringAfter('=')) }
+            val pre = JSONObject().put("to", ssp.substringBefore('?')).put("cc", q["cc"] ?: "").put("bcc", q["bcc"] ?: "")
+                .put("subject", q["subject"] ?: i.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty())
+                .put("text", q["body"] ?: i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
+            js("window.__shareMail&&window.__shareMail($pre)"); i.action = null
         }
-        // „Teilen“ → Mail: geteilter Text wird eine neue E-Mail
-        if (i.action == Intent.ACTION_SEND) {
+        // „Teilen“ → Mail: geteilter Text und geteilte Dateien werden eine neue E-Mail
+        if (i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE) {
             val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
             val subject = i.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-            if (text.isNotBlank() || subject.isNotBlank())
-                js("window.__shareText&&window.__shareText(${JSONObject.quote(subject)},${JSONObject.quote(text)})")
+            val to = (i.getStringArrayExtra(Intent.EXTRA_EMAIL) ?: emptyArray()).joinToString(", ")
+            val cc = (i.getStringArrayExtra(Intent.EXTRA_CC) ?: emptyArray()).joinToString(", ")
+            val uris = mutableListOf<Uri>()
+            @Suppress("DEPRECATION")
+            if (i.action == Intent.ACTION_SEND) (i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { uris += it }
+            else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { uris += it }
+            if (uris.isEmpty()) i.clipData?.let { c -> for (k in 0 until c.itemCount) c.getItemAt(k).uri?.let { uris += it } }
             i.action = null
+            // Dateien im Hintergrund in den App-Speicher kopieren (die Freigabe der anderen App gilt nur kurz)
+            Thread {
+                val files = org.json.JSONArray(); val errs = mutableListOf<String>()
+                for (u in uris.distinct()) {
+                    try {
+                        var name = "anhang"
+                        contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+                        val id = System.currentTimeMillis().toString() + "_" + (1000..9999).random()
+                        val f = MailApp.app.core.attFile(id)
+                        val ok = contentResolver.openInputStream(u)?.use { input -> f.outputStream().use { input.copyTo(it) }; true } ?: false
+                        if (!ok) { errs += name; continue }
+                        if (f.length() > 30_000_000) { f.delete(); errs += "$name (über 30 MB)"; continue }
+                        files.put(JSONObject().put("id", id).put("name", name).put("size", f.length()).put("mime", contentResolver.getType(u) ?: "application/octet-stream"))
+                    } catch (_: Exception) { errs += u.lastPathSegment ?: "Datei" }
+                }
+                if (text.isBlank() && subject.isBlank() && files.length() == 0 && errs.isEmpty()) return@Thread
+                val pre = JSONObject().put("to", to).put("cc", cc).put("subject", subject).put("text", text).put("atts", files)
+                    .put("errors", org.json.JSONArray(errs))
+                js("window.__shareMail&&window.__shareMail($pre)")
+            }.start()
         }
     }
 

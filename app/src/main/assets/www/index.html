@@ -2251,6 +2251,9 @@ function flushCompose(){if(!CFG.accounts||!CFG.accounts.length)return;MAILREADY=
 const textHtml=t=>esc(t).replace(/\r?\n/g,'<br>');
 window.__compose=to=>queueCompose({to:to+', '});
 window.__shareText=(subject,text)=>queueCompose({subject:subject||'',body:textHtml(text||'')});
+window.__shareMail=p=>{p=p||{};const atts=p.atts||[];const one=atts.length===1?atts[0].name:'';
+  queueCompose({to:p.to?p.to.replace(/,?\s*$/,', '):'',cc:p.cc||'',bcc:p.bcc||'',subject:p.subject||(one?one.replace(/\.[^.]+$/,''):''),body:p.text?textHtml(p.text):'<br>',atts});
+  if(p.errors&&p.errors.length)setTimeout(()=>toast('Nicht übernommen: '+p.errors.join(', ')),800)};
 window.__dropText=(text,x,y)=>{
   const body=$('c-body');
   if(!body||!canCompose()){queueCompose({body:textHtml(text)});return}
