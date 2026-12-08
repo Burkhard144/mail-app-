@@ -40,6 +40,10 @@ class MailCore(private val store: Store) {
     private val folderCache = ConcurrentHashMap<String, Pair<Long, List<FolderInfo>>>()
 
     private fun lockOf(id: String) = locks.getOrPut(id) { Any() }
+    /** Wie viele Aufgaben eine Verbindung gerade benutzen oder auf sie warten. */
+    private val busy = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+    private fun busyOf(key: String) = busy.getOrPut(key) { java.util.concurrent.atomic.AtomicInteger() }
+    private fun isBusy(key: String) = (busy[key]?.get() ?: 0) > 0
 
     // ---------- Verbindung ----------
     private fun imapProps(acc: JSONObject): Properties {
@@ -57,6 +61,7 @@ class MailCore(private val store: Store) {
         p["mail.$proto.fetchsize"] = "1048576"
         if (ssl) p["mail.$proto.ssl.enable"] = "true" else p["mail.$proto.starttls.enable"] = "true"
         p["mail.$proto.ssl.checkserveridentity"] = "true"
+        System.setProperty("mail.mime.address.strict", "false"); p["mail.mime.address.strict"] = "false"   // fehlerhafte Absenderadressen (z. B. „a@b..de“) nicht als Fehler werten
         return p
     }
 
@@ -129,13 +134,14 @@ class MailCore(private val store: Store) {
 
     private fun <T> withAcc(acc: JSONObject, slot: String = "", block: (IMAPStore) -> T): T {
         val key = acc.getString("id") + slot
-        synchronized(lockOf(key)) {
+        val b = busyOf(key); b.incrementAndGet()
+        try { synchronized(lockOf(key)) {
             return try { block(storeFor(acc, slot)) } catch (e: UserError) { throw e } catch (e: MessagingException) {
                 // einmal neu verbinden und erneut versuchen
                 dropKey(key)
                 try { block(storeFor(acc, slot)) } catch (e2: UserError) { throw e2 } catch (e2: Exception) { throw friendly(e2, acc) }
             }
-        }
+        } } finally { b.decrementAndGet() }
     }
 
     /** Zuletzt geöffnete Mails im Speicher – erneutes Öffnen geht sofort. */
@@ -331,7 +337,11 @@ class MailCore(private val store: Store) {
                     fp.add(FetchProfile.Item.ENVELOPE); fp.add(FetchProfile.Item.FLAGS); fp.add(FetchProfile.Item.CONTENT_INFO)
                     fp.add(UIDFolder.FetchProfileItem.UID)
                     fp.add("Authentication-Results"); fp.add("List-Unsubscribe"); fp.add("Reply-To")
-                    f.fetch(msgs, fp)
+                    try { f.fetch(msgs, fp) } catch (e: Exception) {
+                        // eine einzelne kaputte Mail (z. B. Adresse mit „..“) darf nicht die ganze Liste verhindern
+                        if (e is javax.mail.FolderClosedException || e is javax.mail.StoreClosedException) throw e
+                        for (one in msgs) try { f.fetch(arrayOf(one), fp) } catch (_: Exception) {}
+                    }
                     val isInbox = path.equals("INBOX", true)
                     val previewFrom = msgs.size - 30
                     msgs.forEachIndexed { idx, m ->
@@ -467,7 +477,8 @@ class MailCore(private val store: Store) {
         if (viaMain) return readOn(acc, path, uid, "", ck, rules, markSeen)
         // Lese-Verbindung noch nicht angemeldet, Hauptverbindung schon → sofort darüber lesen und die Lese-Verbindung nebenbei aufbauen
         val id = acc.getString("id")
-        if (stores[id + READ]?.isConnected != true && stores[id]?.isConnected == true) {
+        // … aber nur, wenn die Hauptverbindung gerade frei ist (sonst würde die Mail hinter Liste/Vorladen warten)
+        if (stores[id + READ]?.isConnected != true && stores[id]?.isConnected == true && !isBusy(id)) {
             Thread { try { withAcc(acc, READ) { } } catch (_: Exception) {} }.start()
             return readOn(acc, path, uid, "", ck, rules, markSeen)
         }
