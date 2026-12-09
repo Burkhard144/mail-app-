@@ -935,7 +935,10 @@ async function loadList(silent){
   const gone=m=>(REMOVED_T.get(keyOf(m))||0)>=t0-100;
   if(!silent){LOADING=true;ITEMS=cached?cached.map(m=>({...m})):[];NOTES=[];CHECK.clear();renderList()}
   const targets=V.type==='uni'?CFG.accounts.flatMap(a=>[{acc:a.id,role:V.role},...(V.role==='inbox'?inboxExtras(a.id).map(p=>({acc:a.id,path:p,extra:true})):[])]):[{acc:V.acc,path:V.path}];
-  const fresh=[];const notes=[];let moved=0;
+  const fresh=[];const notes=[];let moved=0;const done=new Set();
+  /* Jedes Konto zeigt seine neuen Mails, sobald es geantwortet hat – ein langsames Konto hält die anderen nicht mehr auf */
+  const merge=()=>{const base=(cached||(silent?ITEMS:[])).filter(m=>!done.has(m.acc+'|'+m.path));
+    const seen=new Set(fresh.map(keyOf));ITEMS=[...fresh,...base.filter(m=>!seen.has(keyOf(m)))].filter(m=>!gone(m)).sort((a,b)=>b.date-a.date);renderListSoon()};
   await Promise.all(targets.map(async t=>{
     try{
       const r=await api('list',{acc:t.acc,role:t.role,path:t.path,q:Q,limit:V.type==='uni'?40:80,preview:false});
@@ -945,7 +948,7 @@ async function loadList(silent){
       moved+=r.moved||0;
       if(cached)cached.forEach(c=>{if(c.preview&&!PREVC.has(keyOf(c)))PREVC.set(keyOf(c),c.preview)});
       loadPreviews(seq,t.acc,r.path,r.items);
-      if(!silent&&!cached){ITEMS=fresh.filter(m=>!gone(m)).sort((a,b)=>b.date-a.date);renderListSoon()}
+      done.add(t.acc+'|'+r.path);merge();
     }catch(e){notes.push(e.message.startsWith(accOf(t.acc).name)?e.message:`${accOf(t.acc).name}: ${e.message}`)}
   }));
   if(seq!==loadSeq)return;
@@ -2246,7 +2249,12 @@ window.__back=()=>{const p=document.querySelector('.pop-back');if(p){p.remove();
   if(innerWidth<=880&&(a.dataset.pane==='read'||a.dataset.pane==='side')){setPane('list');return true}
   if(V.type!=='uni'||V.role!=='inbox'){V={type:'uni',role:'inbox'};Q='';SEL=null;CUR=null;renderSide();renderRead();loadList();return true}
   return false};
-window.__newMail=n=>{notifyPopup(n);loadOverviews();if(V.type==='uni'||V.type==='box')loadList(true)};
+window.__newMail=n=>{notifyPopup(n);loadOverviews();
+  /* neue Mail sofort oben in die Liste setzen – die vollständigen Daten kommen mit dem Neuladen */
+  try{const here=(V.type==='uni'&&V.role==='inbox'&&!Q)||(V.type==='box'&&V.acc===n.acc&&String(V.path).toUpperCase()==='INBOX'&&!Q);
+    const m={acc:n.acc,path:n.path||'INBOX',role:'inbox',uid:n.uid,from:n.from||n.fromAddr||'',fromAddr:n.fromAddr||'',subject:n.subject||'',date:Date.now(),seen:false,flagged:false,preview:String(n.text||'').replace(/\s+/g,' ').trim().slice(0,180),score:0,reasons:[]};
+    if(here&&!ITEMS.some(x=>keyOf(x)===keyOf(m))){ITEMS=[m,...ITEMS];renderList()}}catch(_){}
+  if(V.type==='uni'||V.type==='box')loadList(true)};
 window.__openMail=async n=>{NOTIF=n;window.__lastOpen={n,t:Date.now()};
   /* Ist Fingerabdruck/PIN ausgeschaltet, gilt die App als entsperrt (vorher blieb die Mail hier hängen) */
   const lockOff=()=>CFG&&CFG.settings&&CFG.settings.lock&&CFG.settings.lock.on===false;
