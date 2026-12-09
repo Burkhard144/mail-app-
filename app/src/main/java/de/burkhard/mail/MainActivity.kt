@@ -238,6 +238,19 @@ class MainActivity : AppCompatActivity() {
         return multiResult
     }
 
+    private var treeLatch: CountDownLatch? = null
+    private var treeResult: Uri? = null
+    private val treePicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> treeResult = uri; treeLatch?.countDown() }
+
+    /** Ordner auswählen – auf Handy, SD-Karte, USB-Stick oder in einer Cloud-App (z. B. Google Drive). */
+    fun pickFolderBlocking(): Uri? {
+        val l = CountDownLatch(1); treeLatch = l; treeResult = null
+        skipLockOnce = true
+        runOnUiThread { try { treePicker.launch(null) } catch (_: Exception) { l.countDown() } }
+        l.await(600, TimeUnit.SECONDS)
+        return treeResult
+    }
+
     fun pickFileBlocking(): Uri? {
         val l = CountDownLatch(1); pickLatch = l; pickResult = null
         skipLockOnce = true

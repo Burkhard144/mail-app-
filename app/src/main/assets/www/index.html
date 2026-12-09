@@ -119,6 +119,7 @@ a{color:var(--accent)}
 @keyframes sp{to{transform:rotate(360deg)}}
 
 .read-body{padding:4px 22px 24px;overflow-y:auto;flex:1;min-height:0;touch-action:pan-y pinch-zoom;will-change:transform}
+.bk-where{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}.bk-where>span{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere;flex:1 1 100%}.bk-where>span svg{width:22px;height:22px;flex:0 0 22px;color:var(--accent,#2f86e6)}
 .trskip{display:flex;flex-wrap:wrap;gap:6px}.trskip .btn.on{background:var(--accent,#2f86e6);color:#fff}
 .c-trbar{margin:6px 0}
 .rnav{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin:6px 0 0;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
@@ -1975,9 +1976,13 @@ function renderSettings(){
       <div class="sgroup">${swH('l-shot',s.screenshots!==false,'Bildschirmfotos erlauben','Aus: Android verhindert Screenshots von Mail und zeigt die App im App-Wechsler unscharf.')}</div>
       <p class="hint">Links aus Mails öffnen immer in deinem Standard-Browser.</p>`}
   if(sec==='backup'){const lb=s.lastBackup;h=`<div class="sgroup"><span class="fl">Sichern</span>
-      <p class="hint" style="margin-top:0">Speichert alle Konten mit Passwörtern, Signaturen, Adressbuch, Gruppen, Spamregeln und Einstellungen verschlüsselt in einer Datei im Download-Ordner. Deine Mails selbst bleiben auf den Servern und sind nicht in der Datei.</p>
+      <p class="hint" style="margin-top:0">Speichert alle Konten mit Passwörtern, Signaturen, Adressbuch, Gruppen, Spamregeln und Einstellungen verschlüsselt in einer Datei. Deine Mails selbst bleiben auf den Servern und sind nicht in der Datei.</p>
       <div class="field"><label for="bk-p1">Sicherungs-Passwort (mindestens 6 Zeichen)</label><input id="bk-p1" type="password" autocomplete="new-password"></div>
       <div class="field"><label for="bk-p2">Sicherungs-Passwort wiederholen</label><input id="bk-p2" type="password" autocomplete="new-password"></div>
+      <span class="fl">Speicherort</span>
+      <div class="bk-where"><span>${ic('custom')}<b>${esc(s.backupDir?(s.backupDirName||'Gewählter Ordner'):'Download-Ordner')}</b></span>
+        <button type="button" class="btn sm" id="bk-dir">Ordner wählen …</button>${s.backupDir?'<button type="button" class="btn sm" id="bk-dirreset">Download-Ordner</button>':''}</div>
+      <p class="hint" style="margin-top:4px">Du kannst einen Ordner auf dem Handy, auf einer SD-Karte, einem USB-Stick oder in Google Drive wählen. Mail merkt sich den Ordner für die nächsten Sicherungen.</p>
       <p class="errtxt" id="bk-err" hidden></p>
       <button class="btn primary" id="bk-go">${ic('download')}Sicherung erstellen</button>
       <div id="bk-done"></div>
@@ -2027,13 +2032,15 @@ function renderSettings(){
   onSeg('l-after',v=>setAndRefresh({lock:{...(S_().lock||{}),after:Number(v)}}));
   onSw('l-shot',v=>setAndRefresh({screenshots:v},v?'Bildschirmfotos erlaubt':'Bildschirmfotos gesperrt'));
   if($('ndiag'))loadDiag();
+  if($('bk-dir'))$('bk-dir').onclick=async()=>{try{const r=await api('backupDir',{});if(r.cancel)return;CFG.settings=Object.assign(CFG.settings||{},r.settings);toast('Sicherungen werden jetzt hier gespeichert: '+(r.settings.backupDirName||'gewählter Ordner'));renderSettings()}catch(e){toast(e.message)}};
+  if($('bk-dirreset'))$('bk-dirreset').onclick=async()=>{try{const r=await api('backupDir',{reset:true});delete CFG.settings.backupDir;delete CFG.settings.backupDirName;toast('Sicherungen gehen wieder in den Download-Ordner');renderSettings()}catch(e){toast(e.message)}};
   if($('bk-go'))$('bk-go').onclick=async()=>{const p1=$('bk-p1').value,p2=$('bk-p2').value;$('bk-err').hidden=true;
     if(p1.length<6)return showErr('bk-err','Das Sicherungs-Passwort braucht mindestens 6 Zeichen.');
     if(p1!==p2)return showErr('bk-err','Die beiden Passwörter stimmen nicht überein.');
     const b=$('bk-go');b.disabled=true;b.textContent='Sicherung wird erstellt …';
     try{const local={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(/^gp-/.test(k)&&k!=='gp-lc')local[k]=localStorage.getItem(k)}}catch(_){}
       const r=await api('backupCreate',{pass:p1,local});CFG.settings.lastBackup=Date.now();$('bk-p1').value='';$('bk-p2').value='';
-      $('bk-done').innerHTML=`<p class="hint box">✓ Gespeichert im Download-Ordner als <b>${esc(r.name)}</b></p>`;toast('Sicherung gespeichert');renderSettingsList()}
+      $('bk-done').innerHTML=`<p class="hint box">✓ Gespeichert in <b>${esc(r.where||'Download-Ordner')}</b> als <b>${esc(r.name)}</b></p>`;toast('Sicherung gespeichert');renderSettingsList()}
     catch(e){showErr('bk-err',e.message)}finally{b.disabled=false;b.innerHTML=ic('download')+'Sicherung erstellen'}};
   if($('rs-pick'))$('rs-pick').onclick=async()=>{let r;try{r=await api('backupPick',{})}catch(e){return toast(e.message)}if(!r||!r.data)return;
     const st=$('rs-step');st.hidden=false;

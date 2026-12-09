@@ -247,6 +247,21 @@ class Bridge(private val act: MainActivity) {
                 return ok()
             }
             "backupCreate" -> return backupCreate(b)
+            "backupDir" -> {
+                // Ordner für Sicherungen festlegen (leer = wieder Download-Ordner)
+                val c = store.load(); val st = c.getJSONObject("settings")
+                if (b.optBoolean("reset")) {
+                    st.optString("backupDir").takeIf { it.isNotBlank() }?.let { old ->
+                        try { act.contentResolver.releasePersistableUriPermission(android.net.Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
+                    }
+                    st.remove("backupDir"); st.remove("backupDirName"); store.save(c)
+                    return ok().put("settings", st)
+                }
+                val tree = act.pickFolderBlocking() ?: return ok().put("cancel", true)
+                try { act.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } catch (_: Exception) {}
+                st.put("backupDir", tree.toString()).put("backupDirName", folderLabel(tree)); store.save(c)
+                return ok().put("settings", st)
+            }
             "backupShare" -> {
                 val f = File(act.cacheDir, "att").listFiles { x -> x.name.endsWith(".mailbackup") }?.maxByOrNull { it.lastModified() }
                     ?: throw UserError("Bitte zuerst eine Sicherung erstellen.")
@@ -308,6 +323,30 @@ class Bridge(private val act: MainActivity) {
     }
 
     /** Verschlüsselte Sicherung in den Download-Ordner schreiben (Kopie für „Zusätzlich ablegen“ im App-Speicher). */
+    /** Lesbarer Name eines gewählten Ordners, z. B. „Handy › Documents/Mail“ oder „SD-Karte › Sicherungen“. */
+    private fun folderLabel(tree: android.net.Uri): String {
+        val id = try { android.provider.DocumentsContract.getTreeDocumentId(tree) } catch (_: Exception) { "" }
+        val auth = tree.authority ?: ""
+        if (auth == "com.android.externalstorage.documents" && id.contains(':')) {
+            val vol = id.substringBefore(':'); val path = id.substringAfter(':')
+            val where = if (vol.equals("primary", true)) "Handy" else "SD-Karte / USB-Stick"
+            return if (path.isBlank()) where else "$where › $path"
+        }
+        var name = ""
+        try {
+            val doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id)
+            act.contentResolver.query(doc, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: "" }
+        } catch (_: Exception) {}
+        val app = when {
+            auth.contains("google.android.apps.docs") -> "Google Drive"
+            auth.contains("onedrive") -> "OneDrive"
+            auth.contains("dropbox") -> "Dropbox"
+            auth.contains("downloads") -> "Downloads"
+            else -> ""
+        }
+        return listOf(app, name).filter { it.isNotBlank() }.joinToString(" › ").ifBlank { "Gewählter Ordner" }
+    }
+
     private fun backupCreate(b: JSONObject): JSONObject {
         val text = Backup.create(store, b.getString("pass"), b.optJSONObject("local"))
         val bytes = text.toByteArray(Charsets.UTF_8)
@@ -316,6 +355,22 @@ class Bridge(private val act: MainActivity) {
         val dir = File(act.cacheDir, "att").apply { mkdirs() }
         dir.listFiles { x -> x.name.endsWith(".mailbackup") }?.forEach { it.delete() }
         File(dir, name).writeBytes(bytes)
+        val chosen = store.load().getJSONObject("settings").optString("backupDir")
+        if (chosen.isNotBlank()) {
+            // in den selbst gewählten Ordner schreiben (Handy, SD-Karte, USB-Stick, Cloud)
+            val tree = android.net.Uri.parse(chosen)
+            try {
+                val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+                val uri = android.provider.DocumentsContract.createDocument(act.contentResolver, parent, "application/octet-stream", name)
+                    ?: throw IllegalStateException()
+                act.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw IllegalStateException()
+                act.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+            } catch (e: Exception) {
+                throw UserError("Im gewählten Ordner konnte nicht gespeichert werden. Ist die SD-Karte bzw. der USB-Stick noch eingesteckt? Sonst bitte den Ordner neu wählen.")
+            }
+            val c = store.load(); c.getJSONObject("settings").put("lastBackup", System.currentTimeMillis()); store.save(c)
+            return ok().put("name", name).put("where", c.getJSONObject("settings").optString("backupDirName"))
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
@@ -328,7 +383,7 @@ class Bridge(private val act: MainActivity) {
             File(act.getExternalFilesDir(null), name).writeBytes(bytes)
         }
         val c = store.load(); c.getJSONObject("settings").put("lastBackup", System.currentTimeMillis()); store.save(c)
-        return ok().put("name", name)
+        return ok().put("name", name).put("where", "Download-Ordner")
     }
 
     private fun filterOut(a: JSONArray, id: String) = JSONArray((0 until a.length()).map { a.getJSONObject(it) }.filter { it.optString("id") != id })
